@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -32,6 +33,30 @@ class Settings(BaseSettings):
             return DEFAULT_DATA_DIR
         return EXTRACTED_DATA_DIR
 
+
+class WebSettings(BaseSettings):
+    model_config = SettingsConfigDict(**{**Settings.model_config, "env_ignore_empty": True})
+
+    cors_allowed_origins: list[str] = Field(default_factory=list)
+    render_external_hostname: str | None = None
+
+    @field_validator("cors_allowed_origins")
+    @classmethod
+    def validate_cors_origins(cls, origins: list[str]) -> list[str]:
+        for origin in origins:
+            try:
+                url = urlsplit(origin)
+                local = url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}
+                valid = (url.scheme == "https" or local) and url.hostname and not any((
+                    url.username is not None, url.path, url.query, url.fragment, "*" in origin,
+                    any(char.isspace() for char in origin), "\\" in origin,
+                ))
+                _ = url.port
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValueError("CORS_ALLOWED_ORIGINS requires exact HTTPS origins or HTTP loopback origins.")
+        return origins
 
 class AuthSettings(BaseSettings):
     model_config = SettingsConfigDict(**{**Settings.model_config, "env_ignore_empty": True})
@@ -99,6 +124,8 @@ def postgres_url(value: SecretStr) -> URL:
         url = make_url(value.get_secret_value())
     except (ArgumentError, ValueError):
         raise ValueError("The database URL is invalid.") from None
+    if url.drivername == "postgresql":
+        url = url.set(drivername="postgresql+psycopg")
     if url.drivername != "postgresql+psycopg" or not url.database:
-        raise ValueError("Use a postgresql+psycopg URL with an explicit database name.")
+        raise ValueError("Use a PostgreSQL URL with an explicit database name.")
     return url

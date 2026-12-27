@@ -31,6 +31,17 @@ export type Order = { order_id: string; status: string; created_at: string; deli
 
 export const conversationPath = (id: string) => `/api/agent/conversations/${encodeURIComponent(id)}`;
 
+export function apiOrigin(value?: string) {
+  if (!value?.trim()) return '';
+  const url = new URL(value.trim());
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('VITE_API_BASE_URL must be an HTTPS origin.');
+  }
+  return url.origin;
+}
+
+const backendOrigin = apiOrigin(import.meta.env?.VITE_API_BASE_URL);
+
 export class ApiRequestError extends Error {
   readonly fields: readonly string[];
   readonly code?: string;
@@ -47,7 +58,9 @@ export function makeApi(token: string | null, onExpired: () => void) {
     const headers = new Headers(options.headers);
     if (options.body) headers.set('Content-Type', 'application/json');
     if (token) headers.set('Authorization', `Bearer ${token}`);
-    const response = await fetch(path, { ...options, headers, signal: options.signal ?? AbortSignal.timeout(12_000) });
+    if (!path.startsWith('/api/')) throw new Error('Expected an application API path.');
+    const timeout = backendOrigin ? 75_000 : 12_000;
+    const response = await fetch(`${backendOrigin}${path}`, { ...options, headers, signal: options.signal ?? AbortSignal.timeout(timeout) });
     if (!response.ok) {
       if (response.status === 401 && token) onExpired();
       const body = await response.json().catch(() => ({}));

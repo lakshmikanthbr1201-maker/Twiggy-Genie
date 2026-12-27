@@ -2,6 +2,8 @@
 
 Twiggy Commerce is the PostgreSQL-backed FastAPI backend for Twiggy Genie. It supports catalog search and recommendations, authenticated accounts, a shopping cart, order placement and tracking, and ten MCP tools. See the [architecture](docs/ARCHITECTURE.md), [dataset analysis](docs/DATASET_ANALYSIS.md), and [project progress](PROGRESS.md).
 
+For the separate Vercel frontend, Render backend, and private PostgreSQL catalog seed, see the [deployment guide](DEPLOYMENT.md).
+
 ## Set up the backend
 
 From the project root, create a Python virtual environment and install the dependencies. The commands below use PowerShell.

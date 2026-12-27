@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DisconnectionError, OperationalError, TimeoutError
@@ -20,7 +21,7 @@ from starlette.staticfiles import StaticFiles
 
 from backend.api import router
 from backend.auth import Authentication
-from backend.config import AuthSettings, GenieSettings, McpSettings, OrderSettings, PROJECT_ROOT, Settings, postgres_url
+from backend.config import AuthSettings, GenieSettings, McpSettings, OrderSettings, PROJECT_ROOT, Settings, WebSettings, postgres_url
 from backend.database import make_engine
 from backend.genie_api import router as genie_router
 from backend.genie_llm import GenieProvider
@@ -48,6 +49,8 @@ def error_response(status: int, code: str, message: str, *, headers=None, fields
 
 
 def create_app(engine: Engine | None = None, *, auth_settings: AuthSettings | None = None) -> FastAPI:
+    settings = WebSettings()
+
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         configuration = auth_settings if auth_settings is not None else AuthSettings()
@@ -63,8 +66,13 @@ def create_app(engine: Engine | None = None, *, auth_settings: AuthSettings | No
         application.state.session_factory = sessionmaker(bind=db)
         log_event(logging.INFO, "api.started")
         try:
+            mcp_settings = McpSettings()
+            hosts = [*mcp_settings.mcp_allowed_hosts, "127.0.0.1"]
+            if settings.render_external_hostname:
+                hosts.append(settings.render_external_hostname)
+            mcp_settings.mcp_allowed_hosts = list(dict.fromkeys(hosts))
             application.state.mcp_manager = create_mcp_manager(
-                application.state.session_factory, McpSettings(),
+                application.state.session_factory, mcp_settings,
                 application.state.order_settings.order_confirmation_ttl_seconds,
             )
             async with application.state.mcp_manager.run():
@@ -161,6 +169,15 @@ def create_app(engine: Engine | None = None, *, auth_settings: AuthSettings | No
         headers = {"X-Request-ID": request_id} if request_id else None
         return error_response(500, "internal_error", "An unexpected error occurred.", headers=headers)
 
+    if settings.cors_allowed_origins:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_allowed_origins,
+            allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "MCP-Protocol-Version", "Mcp-Session-Id", "Last-Event-ID"],
+            expose_headers=["Mcp-Session-Id", "X-Request-ID"],
+            max_age=600,
+        )
     return application
 
 

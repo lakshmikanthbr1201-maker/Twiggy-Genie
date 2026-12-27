@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activeQuote, ApiRequestError, makeApi, quoteReply } from '../src/api.ts';
+import { activeQuote, ApiRequestError, apiOrigin, makeApi, quoteReply } from '../src/api.ts';
 import { readEvents } from '../src/protocol.ts';
 import { orderTimeline } from '../src/tracking.ts';
+
+test('production API configuration accepts a single HTTPS origin', () => {
+  assert.equal(apiOrigin(), '');
+  assert.equal(apiOrigin('https://api.example.com/'), 'https://api.example.com');
+  for (const unsafe of ['http://api.example.com', 'https://api.example.com/path',
+    'https://user:pass@api.example.com', 'https://api.example.com?query=1']) {
+    assert.throws(() => apiOrigin(unsafe));
+  }
+});
 
 test('keeps the conversation conflict code and bounds API requests', async t => {
   t.mock.method(globalThis, 'fetch', async (_url, options) => {
