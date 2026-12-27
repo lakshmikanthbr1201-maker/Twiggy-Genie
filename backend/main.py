@@ -61,16 +61,19 @@ def create_app(engine: Engine | None = None, *, auth_settings: AuthSettings | No
         application.state.order_settings = OrderSettings()
         application.state.genie_settings = GenieSettings()
         application.state.genie_provider = GenieProvider(application.state.genie_settings)
+        application.state.genie_mcp_local_url = (
+            f"https://{settings.render_external_hostname}/mcp" if settings.render_external_hostname else "http://127.0.0.1/mcp"
+        )
         application.state.genie_tasks = set()
         db = engine if engine is not None else make_engine(postgres_url(Settings().database_url))
         application.state.session_factory = sessionmaker(bind=db)
         log_event(logging.INFO, "api.started")
         try:
             mcp_settings = McpSettings()
-            hosts = [*mcp_settings.mcp_allowed_hosts, "127.0.0.1"]
             if settings.render_external_hostname:
-                hosts.append(settings.render_external_hostname)
-            mcp_settings.mcp_allowed_hosts = list(dict.fromkeys(hosts))
+                mcp_settings.mcp_allowed_hosts = list(dict.fromkeys([
+                    *mcp_settings.mcp_allowed_hosts, settings.render_external_hostname,
+                ]))
             application.state.mcp_manager = create_mcp_manager(
                 application.state.session_factory, mcp_settings,
                 application.state.order_settings.order_confirmation_ttl_seconds,

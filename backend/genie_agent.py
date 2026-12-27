@@ -179,7 +179,7 @@ class Commerce:
 
     @asynccontextmanager
     async def connect(self, *, require_inventory=True):
-        url = self.settings.genie_mcp_url or "http://127.0.0.1/mcp"
+        url = self.settings.genie_mcp_url or self.request.app.state.genie_mcp_local_url
         parsed = urlsplit(url)
         if parsed.username or parsed.password or parsed.query or parsed.fragment or (
             parsed.scheme != "https" and parsed.hostname not in {"127.0.0.1", "::1", "localhost"}

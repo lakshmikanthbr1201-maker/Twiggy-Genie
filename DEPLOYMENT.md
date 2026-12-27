@@ -13,6 +13,8 @@ Record the URLs shown in the dashboards after deployment. A deployment is ready 
 | Backend health | `/health` on the verified backend origin |
 | MCP | `/mcp` on the verified backend origin |
 
+Local verification passed the production-mode Vite build, seven frontend unit tests, and desktop and mobile Chromium tests. A fresh isolated PostgreSQL schema migrated to `0009_order_journey` and seeded 120 restaurants and 3,000 dishes. Re-seeding inserted zero records. The full backend run recorded 321 passes and two loopback transport errors. Both cases passed in the subsequent 24-test MCP and deployment run. A minimal live Groq stream passed using the locally configured model.
+
 ## 1. Render backend and PostgreSQL
 
 Use the Blueprint in `render.yaml` for a new stack. Check the Render workspace for Twiggy Genie resources before creating anything. The Blueprint proposes a free backend and database in Singapore, an internal database connection, automatic deploys from `main`, and a generated signing secret.
@@ -30,7 +32,7 @@ For an existing Twiggy Genie service use the repository root, Python 3.14.0, bui
 | `GENIE_LLM_TIMEOUT_SECONDS`, `GENIE_LLM_RETRY_WINDOW_SECONDS`, `GENIE_MCP_TIMEOUT_SECONDS` | Defaults are 35, 8, and 12 seconds. |
 | `GENIE_LLM_TOKEN_PARAMETER` | Defaults to `max_completion_tokens`. |
 | `CORS_ALLOWED_ORIGINS`, `MCP_ALLOWED_ORIGINS` | JSON arrays with the actual Vercel production origin, without a trailing slash. |
-| `MCP_ALLOWED_HOSTS` | JSON array of exact authorized public hosts when needed. The application adds Render's assigned hostname and the local Genie transport host. |
+| `MCP_ALLOWED_HOSTS` | JSON array of exact authorized public hosts when needed. The application adds Render's assigned hostname and uses it for Genie's in-process MCP requests. |
 | `GENIE_MCP_URL` | Leave unset to use the existing in-process MCP transport. |
 
 Order simulation settings are optional. Starting the web service does not run the simulator.
