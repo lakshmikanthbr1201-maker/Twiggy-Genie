@@ -51,7 +51,7 @@ def build_order_summary(session: Session, cart: Cart, *, guard: CartGuard | None
     restricted = [item.dish_id for item in view.items if not item.matches_profile]
     if restricted:
         raise CommerceError(
-            409, "dish_restricted", "Some dishes in your cart do not meet your dietary or allergen restrictions.",
+            409, "dish_restricted", "Some dishes in your cart do not meet your dietary restrictions.",
             details={"dish_ids": restricted},
         )
     cap = effective_budget(profile, guard)

@@ -53,7 +53,6 @@ def test_combined_dish_filters(client):
         assert row["restaurant_id"] == "R001" and row["veg_type"] == "veg"
         assert Decimal(row["price"]) <= 343 and row["rating"] >= 4.1
         assert row["spice_level"] == 4 and row["prep_minutes"] <= 10
-        assert not {"peanut", "dairy"}.intersection(row["allergens"])
 
 
 @pytest.mark.parametrize(("query", "diet_types"), [
@@ -74,12 +73,12 @@ def test_diet_rules(client, query, diet_types):
     (["peanut"], {"peanut"}),
     (["peanuts", "dairy", "soy"], {"peanut", "dairy", "soy"}),
 ])
-def test_allergen_exclusion_removes_rows(client, requested, excluded):
+def test_legacy_allergen_query_preserves_results(client, requested, excluded):
     menu = results(client, "restaurants/R001/menu")["dishes"]
     assert any(excluded.intersection(row["allergens"]) for row in menu)
     pairs = [("restaurant_id", "R001"), *[("excluded_allergens", label) for label in requested]]
     rows = results(client, "dishes", params=pairs)
-    assert rows == [row for row in menu if not excluded.intersection(row["allergens"])]
+    assert rows == menu
 
 
 def test_specific_spice_level_never_matches_unclassified_spice(client):
@@ -178,7 +177,7 @@ def sign_in_with_profile(client, **profile):
     return registered.json()["id"], headers
 
 
-def test_profile_diet_and_allergens_cannot_be_weakened(auth_client, seeded):
+def test_profile_diet_remains_enforced_with_legacy_allergies(auth_client, seeded):
     _, headers = sign_in_with_profile(auth_client, diet="jain", allergens=["peanut"])
     response = auth_client.get("/api/dishes", headers=headers)
     assert response.status_code == 200
@@ -186,14 +185,13 @@ def test_profile_diet_and_allergens_cannot_be_weakened(auth_client, seeded):
     assert "no-store" in response.headers["Cache-Control"]
     allowed = response.json()
     assert allowed and all(row["jain_friendly"] and row["veg_type"] == "veg" for row in allowed)
-    assert all("peanut" not in row["allergens"] for row in allowed)
     assert results(auth_client, "dishes", headers=headers, params={"diet": "nonveg"}) == []
     assert results(auth_client, "dishes", headers=headers, params={"jain_friendly": False}) == []
     stricter = results(auth_client, "dishes", headers=headers, params={"diet": "egg", "excluded_allergens": "dairy"})
     assert stricter and all(row["jain_friendly"] and row["veg_type"] == "veg" for row in stricter)
-    assert all(not {"peanut", "dairy"}.intersection(row["allergens"]) for row in stricter)
+    assert stricter == allowed
     menu = results(auth_client, "restaurants/R001/menu", headers=headers)
-    assert menu["dishes"] and all(row["jain_friendly"] and "peanut" not in row["allergens"] for row in menu["dishes"])
+    assert menu["dishes"] and all(row["jain_friendly"] for row in menu["dishes"])
     blocked = auth_client.get("/api/dishes/D0001", headers=headers)
     assert blocked.status_code == 404
     assert "Authorization" in blocked.headers["Vary"] and "no-store" in blocked.headers["Cache-Control"]
@@ -215,16 +213,17 @@ def test_profile_city_and_budget_are_defaults_and_profiles_are_isolated(auth_cli
     assert {row["restaurant_id"] for row in second_rows} <= {row["id"] for row in second_restaurants}
     explicit = results(auth_client, "dishes", headers=first, params={"city": "Delhi", "max_price": 500, "limit": 200})
     assert explicit and any(Decimal(row["price"]) > 160 for row in explicit)
-    assert all(row["veg_type"] == "veg" and "peanut" not in row["allergens"] for row in explicit)
+    assert all(row["veg_type"] == "veg" for row in explicit)
     assert auth_client.get("/api/dishes", headers=second, params={"user_id": first_id}).status_code == 422
     assert results(auth_client, "dishes", headers=second, params={"diet": "veg"})
 
 
-def test_unknown_allergy_is_not_treated_as_unrestricted(auth_client, seeded):
+def test_unknown_legacy_allergy_does_not_empty_catalog(auth_client, seeded):
     _, headers = sign_in_with_profile(auth_client, allergens=["sesame"])
-    assert results(auth_client, "dishes", params={"excluded_allergens": "sesame"}) == []
-    assert results(auth_client, "dishes", headers=headers) == []
-    assert results(auth_client, "restaurants", headers=headers) == []
+    public = results(auth_client, "dishes")
+    assert public == results(auth_client, "dishes", params={"excluded_allergens": "sesame"})
+    assert public == results(auth_client, "dishes", headers=headers)
+    assert results(auth_client, "restaurants", headers=headers)
 
 
 @pytest.mark.parametrize("authorization", ["Bearer invalid-token", "Basic credentials"])

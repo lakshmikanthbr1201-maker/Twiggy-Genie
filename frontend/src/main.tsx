@@ -75,10 +75,6 @@ function AuthDialog({ mode, setMode, onClose, onLogin }: { mode: AuthMode; setMo
       if (register) {
         const skip = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('name') === 'skip_preferences';
         const profile = skip ? undefined : readFoodPreferences(values);
-        if (profile?.allergy_information_status === 'reported' && !profile.allergens.length && !profile.other_allergies.length) {
-          setError('Select or enter at least one ingredient to avoid.');
-          return;
-        }
         await json(api, '/api/auth/register', 'POST', { ...accountDraft, profile });
         created = true;
       }

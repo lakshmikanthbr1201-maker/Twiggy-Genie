@@ -147,10 +147,12 @@ class DishFilters(CatalogFilters):
     jain_friendly: bool | None = None
     max_price: PriceCap | None = None
     spice_level: int | None = Field(default=None, ge=1, le=5)
-    excluded_allergens: list[Allergen] = Field(default_factory=list, max_length=32)
-    require_allergen_data: bool = False
+    excluded_allergens: list[Allergen] = Field(default_factory=list, max_length=32, deprecated=True,
+                                             description="Legacy input. It does not filter or restrict food.")
+    require_allergen_data: bool = Field(default=False, deprecated=True, description="Legacy input. Ignored.")
     max_prep_minutes: int | None = Field(default=None, ge=1, le=2_147_483_647)
     dish_name: SearchTerm | None = None
+    ingredient: SearchTerm | None = Field(default=None, description="Match a catalog label or dish-name term.")
     meal: Literal["breakfast"] | None = Field(default=None, description="Breakfast-style dishes inferred from catalog names.")
     sort: Literal["catalog", "relevance", "rating"] = "catalog"
 
@@ -159,8 +161,9 @@ class CartGuard(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     diet: DietInput | None = None
-    excluded_allergens: list[Allergen] = Field(default_factory=list, max_length=32)
-    require_allergen_data: bool = False
+    excluded_allergens: list[Allergen] = Field(default_factory=list, max_length=32, deprecated=True,
+                                             description="Legacy input. It does not filter or restrict food.")
+    require_allergen_data: bool = Field(default=False, deprecated=True, description="Legacy input. Ignored.")
     require_delivery_city_match: bool = False
     max_subtotal: PriceCap | None = None
 

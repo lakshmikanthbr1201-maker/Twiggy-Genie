@@ -192,11 +192,11 @@ label { display: grid; gap: 5px; font-weight: 670; font-size: .84rem; min-width:
 label input, label select, label textarea { border: 1px solid #dbcdc0; border-radius: 8px; padding: 9px; background: #fffefa; font-weight: 400; width: 100%; color: var(--ink); }
 .profile-form, .search-form { background: var(--paper); border: 1px solid var(--line); border-radius: 13px; padding: 17px; }
 .profile-form .primary, .search-form .primary { justify-self: start; }
-.food-allergies { display: grid; gap: 10px; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
-.food-allergies legend { max-width: 100%; padding: 0 4px; font-size: .88rem; font-weight: 670; }
-.allergy-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px; }
-.allergy-options label { display: flex; align-items: center; gap: 7px; }
-.allergy-options input { width: auto; min-width: 1rem; min-height: 1rem; }
+.profile-options { display: grid; gap: 10px; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.profile-options legend { max-width: 100%; padding: 0 4px; font-size: .88rem; font-weight: 670; }
+.option-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px; }
+.option-grid label { display: flex; align-items: center; gap: 7px; }
+.option-grid input { width: auto; min-width: 1rem; min-height: 1rem; }
 .checkout-restaurant { display: flex; align-items: center; gap: 6px; color: var(--muted); flex-wrap: wrap; }
 .checkout-lines { margin: 12px 0; }
 .checkout-lines li { border-top: 1px solid var(--line); padding: 8px 0; font-size: .89rem; }

@@ -30,7 +30,7 @@ from backend.schemas import (
     ErrorDetail, ErrorResponse, OrderDetailsResponse, OrderPlacedResponse, OrderPreviewResponse,
     PlaceOrderRequest, PriceCap, RestaurantFilters, RestaurantIdentifier, SearchTerm,
 )
-from backend.services import CommerceError, profile_allergens, search_dishes, search_restaurants
+from backend.services import CommerceError, search_dishes, search_restaurants
 
 
 logger = logging.getLogger("twiggy.commerce.mcp")
@@ -39,8 +39,9 @@ logger = logging.getLogger("twiggy.commerce.mcp")
 class SearchRestaurantsInput(RestaurantFilters):
     max_price: PriceCap | None = Field(default=None, description="Require an eligible dish at or below this INR price.")
     diet: DietInput | None = None
-    excluded_allergens: list[Allergen] = Field(default_factory=list, max_length=32)
-    require_allergen_data: bool = False
+    excluded_allergens: list[Allergen] = Field(default_factory=list, max_length=32, deprecated=True,
+                                             description="Legacy input. Ignored.")
+    require_allergen_data: bool = Field(default=False, deprecated=True, description="Legacy input. Ignored.")
     dish_name: SearchTerm | None = None
     spice_level: int | None = Field(default=None, ge=1, le=5)
     max_prep_minutes: int | None = Field(default=None, ge=1, le=2_147_483_647)
@@ -48,7 +49,6 @@ class SearchRestaurantsInput(RestaurantFilters):
 
 class GetMenuInput(DishFilters):
     restaurant_id: RestaurantIdentifier
-    require_allergen_data: bool = False
 
 
 class SearchDishesInput(DishFilters):
@@ -115,7 +115,6 @@ def find_restaurants(session: Session, user_id: UUID, filters: SearchRestaurants
     profile = session.get(UserProfile, user_id)
     restaurants = search_restaurants(
         session, filters, profile, max_dish_price=filters.max_price, diet=filters.diet,
-        excluded_allergens=tuple(filters.excluded_allergens), require_allergen_data=filters.require_allergen_data,
         dish_name=filters.dish_name, spice_level=filters.spice_level, max_prep_minutes=filters.max_prep_minutes,
     )
     return RestaurantMatches(restaurants=[CatalogRestaurant.model_validate(row) for row in restaurants])
@@ -126,7 +125,7 @@ def get_menu(session: Session, user_id: UUID, filters: GetMenuInput) -> Availabl
     if restaurant is None:
         raise CommerceError(404, "not_found", "Restaurant not found.")
     profile = session.get(UserProfile, user_id)
-    dishes = search_dishes(session, filters, profile, require_allergen_data=filters.require_allergen_data)
+    dishes = search_dishes(session, filters, profile)
     eta = min((dish["delivery_eta_minutes"] for dish in dishes if dish["delivery_eta_minutes"] is not None), default=None)
     return AvailableMenu(
         restaurant=CatalogRestaurant.model_validate(restaurant).model_copy(update={"delivery_eta_minutes": eta}),
@@ -138,8 +137,6 @@ def dish_matches(session: Session, user_id: UUID, filters: SearchDishesInput) ->
     profile = session.get(UserProfile, user_id)
     recommendation = isinstance(filters, RecommendDishesInput)
     updates = {"include_restaurant": True, "limit": filters.limit + 1}
-    if profile_allergens(profile) or filters.excluded_allergens:
-        updates["require_allergen_data"] = True
     if recommendation:
         updates["sort"] = "rating"
     related = filters.similar_to if recommendation else None

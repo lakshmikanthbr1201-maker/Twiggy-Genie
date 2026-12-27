@@ -139,7 +139,6 @@ def test_closed_restaurant_dish_is_rejected(auth_client, shopper):
     ({"diet": "veg"}, {"diet": "nonveg"}),
     ({"diet": "egg"}, {"diet": "nonveg"}),
     ({"diet": "jain"}, {"diet": "veg", "jain_friendly": False}),
-    ({"allergens": ["sesame"]}, {"diet": "veg"}),
 ])
 def test_incompatible_profile_cannot_add_dish(auth_client, seeded, profile, dish_filter):
     _, headers = sign_in(auth_client, **profile)
@@ -148,19 +147,20 @@ def test_incompatible_profile_cannot_add_dish(auth_client, seeded, profile, dish
         rows = [row for row in rows if row["veg_type"] == "egg"]
     response = add(auth_client, headers, dish_id=rows[0]["id"])
     assert response.status_code == 409
-    expected = "allergen_unverified" if profile.get("allergens") else "dish_restricted"
-    assert response.json()["error"]["code"] == expected
+    assert response.json()["error"]["code"] == "dish_restricted"
     assert current_cart(auth_client, headers)["items"] == []
 
 
-def test_prohibited_allergen_cannot_be_added(auth_client, seeded):
-    _, headers = sign_in(auth_client, allergens=["peanuts"])
+def test_legacy_allergy_does_not_prevent_adding_or_updating(auth_client, seeded):
+    _, headers = sign_in(auth_client, allergens=["peanuts", "sesame"])
     menu = auth_client.get("/api/restaurants/R001/menu").json()["dishes"]
     dish = next(row for row in menu if "peanut" in row["allergens"])
     response = add(auth_client, headers, dish_id=dish["id"])
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == "dish_restricted"
-    assert current_cart(auth_client, headers)["items"] == []
+    assert response.status_code == 200
+    line = response.json()["items"][0]
+    updated = auth_client.put(f"/api/cart/items/{line['item_id']}", headers=headers, json={"quantity": 2})
+    assert updated.status_code == 200
+    assert Decimal(updated.json()["subtotal"]) == 2 * Decimal(dish["price"])
 
 
 def test_restaurant_conflict_preserves_cart(auth_client, shopper):

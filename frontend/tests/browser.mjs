@@ -72,18 +72,14 @@ try {
   await registration.getByLabel('Confirm password').fill(password);
   await registration.getByRole('button', { name: 'Continue' }).click();
   await registration.getByLabel('Gender').selectOption('prefer_not_to_say');
-  await registration.getByLabel('Allergy information').selectOption('reported');
-  await registration.getByLabel('Peanuts', { exact: true }).check();
-  await registration.getByLabel('Soy', { exact: true }).check();
+  assert.equal(await registration.getByLabel('Allergy information').count(), 0);
   await registration.getByLabel('Preferred cuisines').fill('South Indian');
   await registration.getByRole('button', { name: 'Create account' }).click();
   await page.getByRole('button', { name: /Browser Tester/ }).click();
   assert.equal(await page.getByLabel('First name').inputValue(), 'Browser');
   assert.equal(await page.getByLabel('Gender').inputValue(), 'prefer_not_to_say');
-  assert.equal(await page.getByLabel('Peanuts', { exact: true }).isChecked(), true);
-  assert.equal(await page.getByLabel('Soy', { exact: true }).isChecked(), true);
   assert.equal(await page.getByLabel('Preferred cuisines').inputValue(), 'South Indian');
-  await page.getByLabel('Allergy information').selectOption('no_known');
+  assert.equal(await page.getByLabel('Allergy information').count(), 0);
   await page.getByLabel('City', { exact: true }).fill('Bengaluru');
   await page.getByLabel('Dietary preference').selectOption('veg');
   await page.getByLabel('Budget (₹)').fill('2500');
@@ -268,13 +264,10 @@ try {
     await composer.fill(text);
     await page.getByRole('button', { name: 'Send message', exact: true }).click();
   }
-  await chatMessage("I don't have any allergens.");
-  await conversationRegion.getByText(/Saved your no-known-food-allergies preference/).waitFor();
   await chatMessage('idli');
   await conversationRegion.locator('.catalog-card').filter({ hasText: /idli/i }).first().waitFor();
-  await page.getByRole('button', { name: /Chat Shopper/ }).click();
-  assert.equal(await page.getByLabel('Allergy information').inputValue(), 'no_known');
-  await page.getByRole('button', { name: 'Genie chat', exact: true }).click();
+  await chatMessage('Show me dosa.');
+  await conversationRegion.locator('.catalog-card').filter({ hasText: /dosa/i }).first().waitFor();
   await chatMessage('Recommend popular food.');
   await conversationRegion.getByText(/Rated [0-9.]+\/5 in the catalog\./).first().waitFor();
   await conversationRegion.getByText(/The catalog has no popularity or review counts/).waitFor();

@@ -1,9 +1,10 @@
 """Catalog and account database operations."""
 
 from decimal import Decimal
+import re
 from uuid import UUID
 
-from sqlalchemy import case, false, func, select
+from sqlalchemy import case, false, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, undefer
 
@@ -13,21 +14,12 @@ from backend.schemas import CatalogFilters, DishFilters, Diet, RestaurantFilters
 
 
 DIET_TYPES = {"veg": {"veg"}, "nonveg": {"nonveg"}, "egg": {"veg", "egg"}, "jain": {"veg"}, "vegan": set()}
-CATALOG_ALLERGENS = {"dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut"}
 ALLERGEN_ALIASES = {
     "eggs": "egg", "milk": "dairy", "peanuts": "peanut", "groundnut": "peanut",
     "groundnuts": "peanut", "soya": "soy", "tree_nuts": "tree_nut",
 }
 EMPTY_ALLERGENS = {"none", "null", "not_provided", "no_allergies", "no_known_allergies"}
 BREAKFAST_NAMES = r"\m(?:dosa|idli|uttapam|poha|upma|medu vada|appam|paratha|misal pav)\M"
-
-
-def normalize_allergens(values) -> set[str]:
-    return {ALLERGEN_ALIASES.get(value, value) for value in values if value and value not in EMPTY_ALLERGENS}
-
-
-def profile_allergens(profile: UserProfile | None) -> set[str]:
-    return normalize_allergens((*profile.allergens, *profile.other_allergies)) if profile is not None else set()
 
 
 class CommerceError(Exception):
@@ -52,8 +44,7 @@ def location_conditions(filters: CatalogFilters, profile: UserProfile | None):
 
 def dish_safety_conditions(
     profile: UserProfile | None, *, diet: Diet | None = None, jain_friendly: bool | None = None,
-    excluded_allergens: tuple[str, ...] = (), use_diet_default: bool = False, require_allergen_data: bool = False,
-    check_allergens: bool = True,
+    use_diet_default: bool = False,
 ):
     conditions = []
     profile_diet = profile.diet if profile is not None else None
@@ -70,20 +61,6 @@ def dish_safety_conditions(
         conditions.append(Dish.jain_friendly.is_(True))
     if jain_friendly is not None:
         conditions.append(Dish.jain_friendly.is_(jain_friendly))
-    if not check_allergens:
-        return conditions
-
-    saved_allergens = profile_allergens(profile)
-    excluded = normalize_allergens(excluded_allergens) | saved_allergens
-    if excluded:
-        canonical = {ALLERGEN_ALIASES.get(label, label) for label in excluded}
-        if canonical - CATALOG_ALLERGENS:
-            # The catalog cannot evaluate an allergy outside its known vocabulary.
-            return [false()]
-        labels = canonical | {alias for alias, label in ALLERGEN_ALIASES.items() if label in canonical}
-        conditions.append(~Dish.allergens.overlap(sorted(labels)))
-        if require_allergen_data or saved_allergens:
-            conditions.append(func.cardinality(Dish.allergens) > 0)
     return conditions
 
 
@@ -99,6 +76,16 @@ def dish_name_condition(name: str):
     return func.lower(Dish.name).contains(name.casefold(), autoescape=True)
 
 
+def ingredient_condition(term: str):
+    """Match descriptive catalog labels or words in a dish name."""
+    label = term.casefold().replace("-", "_").replace(" ", "_")
+    canonical = ALLERGEN_ALIASES.get(label, label)
+    labels = {canonical, *(alias for alias, target in ALLERGEN_ALIASES.items() if target == canonical)}
+    names = sorted({term.casefold(), *(value.replace("_", " ") for value in labels)})
+    pattern = r"\m(?:" + "|".join(re.escape(name) for name in names) + r")\M"
+    return or_(Dish.allergens.overlap(sorted(labels)), func.lower(Dish.name).op("~")(pattern))
+
+
 def restaurant_detail(session: Session, restaurant_id: str, profile: UserProfile | None):
     eta = restaurant_eta(dish_eta_minutes(profile), dish_safety_conditions(profile))
     query = select(*Restaurant.__table__.columns, eta.label("delivery_eta_minutes")).where(Restaurant.id == restaurant_id)
@@ -107,7 +94,7 @@ def restaurant_detail(session: Session, restaurant_id: str, profile: UserProfile
 
 def search_restaurants(
     session: Session, filters: RestaurantFilters, profile: UserProfile | None, *, max_dish_price: Decimal | None = None,
-    diet: Diet | None = None, excluded_allergens: tuple[str, ...] = (), require_allergen_data: bool = False,
+    diet: Diet | None = None,
     dish_name: str | None = None, spice_level: int | None = None, max_prep_minutes: int | None = None,
 ):
     query = select(*Restaurant.__table__.columns).where(*location_conditions(filters, profile))
@@ -132,11 +119,10 @@ def search_restaurants(
         menu_conditions.append(Dish.spice_level == spice_level)
     if max_prep_minutes is not None:
         menu_conditions.append(Dish.prep_minutes <= max_prep_minutes)
-    safety = dict(excluded_allergens=excluded_allergens, require_allergen_data=require_allergen_data)
-    eligible = dish_safety_conditions(profile, diet=diet, use_diet_default=True, **safety) + menu_conditions
+    eligible = dish_safety_conditions(profile, diet=diet, use_diet_default=True) + menu_conditions
     if filters.vegetarian_friendly is not None:
         vegetarian_conditions = [
-            *dish_safety_conditions(profile, diet="veg", **safety),
+            *dish_safety_conditions(profile, diet="veg"),
             *dish_safety_conditions(None, diet=diet), *menu_conditions,
         ]
         vegetarian = matching_menu_exists(*vegetarian_conditions)
@@ -161,7 +147,7 @@ def dish_catalog_query(eta):
 
 
 def search_dishes(
-    session: Session, filters: DishFilters, profile: UserProfile | None, *, require_allergen_data: bool = False,
+    session: Session, filters: DishFilters, profile: UserProfile | None, *,
     similar_to: str | None = None, personalize: bool = False, history_owner: UUID | None = None,
 ):
     eta = dish_eta_minutes(profile if not filters.across_cities or filters.max_delivery_eta is not None else None)
@@ -170,8 +156,7 @@ def search_dishes(
         *location_conditions(filters, profile),
         *dish_safety_conditions(
             profile, diet=filters.diet, jain_friendly=filters.jain_friendly,
-            excluded_allergens=tuple(filters.excluded_allergens), use_diet_default=True,
-            require_allergen_data=require_allergen_data or filters.require_allergen_data,
+            use_diet_default=True,
         ),
     )
     if filters.include_restaurant:
@@ -183,6 +168,8 @@ def search_dishes(
         query = query.where(func.lower(Restaurant.name) == func.lower(filters.restaurant_name))
     if filters.dish_name is not None:
         query = query.where(dish_name_condition(filters.dish_name))
+    if filters.ingredient is not None:
+        query = query.where(ingredient_condition(filters.ingredient))
     if filters.meal == "breakfast":
         query = query.where(func.lower(Dish.name).op("~")(BREAKFAST_NAMES))
     if similar_to is not None:
@@ -305,18 +292,3 @@ def update_profile(session: Session, user_id: UUID, updates: dict) -> UserProfil
         setattr(profile, field, value)
     session.flush()
     return profile
-
-
-def update_chat_allergies(session: Session, user_id: UUID, labels: set[str], *, confirmed: list[str] | None) -> None:
-    """Apply a chat declaration under the same profile lock used by checkout."""
-    profile = session.get(UserProfile, user_id, with_for_update=True)
-    current = profile_allergens(profile)
-    if not labels:
-        if current and current != set(confirmed or []):
-            raise CommerceError(409, "allergy_profile_changed", "Your saved allergies have changed. Review them before clearing them.")
-        changes = {"allergens": [], "other_allergies": [], "allergy_information_status": "no_known"}
-    else:
-        other = normalize_allergens(profile.other_allergies if profile else [])
-        changes = {"allergens": sorted((current | labels) - other), "other_allergies": sorted(other),
-                   "allergy_information_status": "reported"}
-    update_profile(session, user_id, changes)

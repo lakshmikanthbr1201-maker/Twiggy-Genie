@@ -227,7 +227,7 @@ async def test_catalog_search_keeps_injected_descriptions_out_of_tool_results(se
             assert "description" not in menu["restaurant"]
 
 
-async def test_get_menu_and_cart_apply_diet_and_allergens(server_url):
+async def test_get_menu_and_cart_enforce_diet_only(server_url):
     async with httpx.AsyncClient(base_url=server_url, trust_env=False) as http:
         account = await make_account(http, diet="jain", allergens=["peanut"])
         jain_dishes = (await http.get("/api/dishes", params={"jain_friendly": True, "limit": 200})).json()
@@ -236,18 +236,16 @@ async def test_get_menu_and_cart_apply_diet_and_allergens(server_url):
             menu = await tool(session, "get_menu", restaurant_id="R001", max_prep_minutes=30)
             assert menu["restaurant"]["id"] == "R001"
             assert menu["dishes"] and all(
-                row["jain_friendly"] and row["veg_type"] == "veg" and "peanut" not in row["allergens"]
+                row["jain_friendly"] and row["veg_type"] == "veg"
                 for row in menu["dishes"]
             )
             assert (await tool(session, "get_menu", restaurant_id="R001", diet="nonveg"))["dishes"] == []
             await tool_error(session, "add_to_cart", "dish_restricted", restaurant_id="R001", dish_id="D0001", quantity=1)
-            await tool_error(
-                session, "add_to_cart", "dish_restricted", restaurant_id=peanut_dish["restaurant_id"],
-                dish_id=peanut_dish["id"], quantity=1,
-            )
-            allowed = menu["dishes"][0]["id"]
-            cart = await tool(session, "add_to_cart", restaurant_id="R001", dish_id=allowed, quantity=1)
-            assert cart["items"][0]["dish_id"] == allowed
+            matches = await tool(session, "search_dishes", ingredient="peanut", excluded_allergens=["peanut"])
+            assert peanut_dish["id"] in {row["id"] for row in matches["dishes"]}
+            cart = await tool(session, "add_to_cart", restaurant_id=peanut_dish["restaurant_id"],
+                              dish_id=peanut_dish["id"], quantity=1)
+            assert cart["items"][0]["dish_id"] == peanut_dish["id"]
 
 
 async def test_add_and_view_cart_check_the_requested_restaurant(server_url):

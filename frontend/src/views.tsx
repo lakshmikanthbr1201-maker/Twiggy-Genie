@@ -314,7 +314,7 @@ export function Checkout({ quote, pending, budget, busy, onDecision, inline = fa
     <dl className="checkout-meta"><dt>Deliver to</dt><dd>{quote.delivery_address}</dd><dt>Estimated delivery</dt><dd>{quote.delivery_eta_minutes == null ? 'Unavailable' : `${quote.delivery_eta_minutes} minutes`}</dd>
       <dt>Profile budget</dt><dd>{budget ? money(budget) : 'Not set'}</dd><dt>Subtotal</dt><dd>{money(quote.subtotal)}</dd><dt>Total payable</dt><dd><strong>{money(quote.total_payable)}</strong></dd></dl>
     {pending && <p className="muted">Delivery is checked by city when supplied. Pincode coverage and live courier availability are unavailable.</p>}
-    <p className="muted">This checkout does not collect payment.</p>
+    <p className="muted">This checkout does not collect payment. For allergy concerns, check ingredients and cross-contact directly with the restaurant.</p>
     {pending?.requires_second && <p className="notice">{pending.stage === 1 ? 'This order exceeds ₹2,000. You’ll confirm the total twice.' : 'Confirm the total once more to place this order.'}</p>}
     {expired && <p role="alert" className="error-text">This quote expired. Request a fresh checkout preview.</p>}
     {pending && <div className="actions"><button className="secondary" disabled={busy || expired} onClick={() => onDecision('decline')}>{inline ? 'No' : 'Decline quote'}</button>
@@ -322,31 +322,16 @@ export function Checkout({ quote, pending, budget, busy, onDecision, inline = fa
   </>;
 }
 
-const foodAllergens = [
-  ['peanut', 'Peanuts'], ['tree_nut', 'Tree nuts'], ['dairy', 'Milk / Dairy'], ['egg', 'Eggs'], ['soy', 'Soy'],
-  ['gluten', 'Wheat / Gluten'], ['shellfish', 'Shellfish'], ['fish', 'Fish'], ['sesame', 'Sesame'],
-];
-const emptyAllergens = new Set(['none', 'null', 'not_provided', 'no_allergies', 'no_known_allergies']);
-
 export function readFoodPreferences(data: FormData) {
   const value = (key: string) => String(data.get(key) ?? '').trim() || null;
   const list = (key: string) => [...new Map((value(key) ?? '').split(',').map(item => item.trim())
     .filter(Boolean).map(item => [item.toLowerCase(), item])).values()];
-  const status = value('allergy_information_status') ?? 'not_provided';
-  return { gender: value('gender'), diet: value('diet'), allergy_information_status: status,
-    allergens: status === 'reported' ? data.getAll('allergens').map(String) : [],
-    other_allergies: status === 'reported' ? [...new Set(list('other_allergies').map(item => item.toLowerCase().replace(/[\s-]+/g, '_')))]
-      .filter(item => !emptyAllergens.has(item)) : [],
+  return { gender: value('gender'), diet: value('diet'),
     preferred_cuisines: list('preferred_cuisines'), preferred_food_categories: list('preferred_food_categories'),
     spice_preference: value('spice_preference') };
 }
 
 export function FoodPreferencesFields({ profile }: { profile?: FoodProfile }) {
-  const [status, setStatus] = useState(profile?.allergy_information_status ?? 'not_provided');
-  const [selected, setSelected] = useState(profile?.allergens ?? []);
-  const custom = [...new Set([...(profile?.other_allergies ?? []), ...(profile?.allergens ?? []).filter(value => !foodAllergens.some(([key]) => key === value))])];
-  const [other, setOther] = useState(custom.length > 0);
-  const [otherText, setOtherText] = useState(custom.map(value => value.replaceAll('_', ' ')).join(', '));
   return <>
     <div className="form-grid">
       <label>Gender<select name="gender" defaultValue={profile?.gender ?? ''}><option value="">Skip</option><option value="male">Male</option>
@@ -354,17 +339,6 @@ export function FoodPreferencesFields({ profile }: { profile?: FoodProfile }) {
       <label>Dietary preference<select name="diet" defaultValue={profile?.diet ?? ''}><option value="">No specific preference</option>
         <option value="veg">Vegetarian</option><option value="vegan">Vegan</option><option value="egg">Eggetarian</option><option value="nonveg">Non-vegetarian</option><option value="jain">Jain</option></select></label>
     </div>
-    <fieldset className="food-allergies"><legend>Do you have any food allergies or ingredients you need to avoid?</legend>
-      <label>Allergy information<select name="allergy_information_status" value={status} onChange={event => setStatus(event.target.value as FoodProfile['allergy_information_status'])}>
-        <option value="not_provided">Not provided / unsure</option><option value="no_known">No known food allergies</option><option value="reported">I have allergies or ingredients to avoid</option>
-      </select></label>
-      {status === 'reported' && <><div className="allergy-options">
-        {foodAllergens.map(([value, label]) => <label key={value}><input type="checkbox" name="allergens" value={value} checked={selected.includes(value)}
-          onChange={event => setSelected(previous => event.target.checked ? [...previous, value] : previous.filter(item => item !== value))} />{label}</label>)}
-        <label><input type="checkbox" checked={other} onChange={event => setOther(event.target.checked)} />Other</label>
-      </div>{other && <label>Other allergies<input name="other_allergies" value={otherText} onChange={event => setOtherText(event.target.value)} required placeholder="Separate ingredients with commas" /></label>}</>}
-      <small>Catalog labels may be incomplete. They cannot verify cross-contact.</small>
-    </fieldset>
     <div className="form-grid">
       <label>Preferred cuisines<input name="preferred_cuisines" defaultValue={profile?.preferred_cuisines.join(', ')} placeholder="South Indian, Chinese" /><small>Separate with commas.</small></label>
       <label>Favourite food categories<input name="preferred_food_categories" defaultValue={profile?.preferred_food_categories.join(', ')} placeholder="Dosa, biryani" /><small>Separate with commas.</small></label>
@@ -379,11 +353,7 @@ export function ProfileForm({ profile, busy, onSave }: { profile: Profile; busy:
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const value = (name: string) => String(data.get(name) ?? '').trim() || null;
-    const { allergy_information_status, allergens, other_allergies, ...preferences } = readFoodPreferences(data);
-    const sameLabels = (first: string[], second: string[]) => first.length === second.length && first.every(label => second.includes(label));
-    const allergyChanged = allergy_information_status !== profile.allergy_information_status ||
-      !sameLabels(allergens, profile.allergens) || !sameLabels(other_allergies, profile.other_allergies);
-    onSave({ ...preferences, ...(allergyChanged ? { allergy_information_status, allergens, other_allergies } : {}),
+    onSave({ ...readFoodPreferences(data),
       first_name: value('first_name'), last_name: value('last_name'),
       display_name: value('display_name'), city: value('city'), default_budget: value('default_budget'),
       delivery_address: value('delivery_address'), latitude: value('latitude'), longitude: value('longitude'),
@@ -397,8 +367,8 @@ export function ProfileForm({ profile, busy, onSave }: { profile: Profile; busy:
     <div className="form-grid"><label>Name<input name="display_name" defaultValue={profile.display_name ?? ''} maxLength={100} /></label>
     <label>City<input name="city" defaultValue={profile.city ?? ''} maxLength={100} /></label>
     <label>Budget (₹)<input name="default_budget" type="number" min="0.01" step="0.01" defaultValue={profile.default_budget ?? ''} /></label></div>
-    <FoodPreferencesFields key={JSON.stringify([profile.allergy_information_status, profile.allergens, profile.other_allergies])} profile={profile} />
-    <fieldset className="food-allergies"><legend>Past orders</legend><div className="allergy-options">
+    <FoodPreferencesFields profile={profile} />
+    <fieldset className="profile-options"><legend>Past orders</legend><div className="option-grid">
       <label><input type="checkbox" name="use_order_history" defaultChecked={profile.use_order_history} />Use delivered orders for suggestions</label>
       <label><input type="checkbox" name="reset_order_memory" />Forget earlier order suggestions</label>
     </div><small>Your order history stays available in Orders.</small></fieldset>

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from backend.models import Cart, CartItem, Dish, OrderConfirmation, Restaurant, UserProfile
 from backend.schemas import MAX_CART_ITEM_QUANTITY, CartGuard, CartItemResponse, CartResponse, CartRestaurantResponse
-from backend.services import CATALOG_ALLERGENS, CommerceError, dish_safety_conditions, normalize_allergens, profile_allergens
+from backend.services import CommerceError, dish_safety_conditions
 
 
 def active_cart_query(user_id: UUID):
@@ -47,11 +47,8 @@ def get_cart_item(session: Session, user_id: UUID, item_id: str) -> tuple[Cart, 
 
 
 def profile_match(profile: UserProfile | None, guard: CartGuard | None = None):
-    safety = dict(
-        diet=guard.diet, excluded_allergens=tuple(guard.excluded_allergens),
-    ) if guard else {}
-    safety["require_allergen_data"] = True
-    return and_(true(), *dish_safety_conditions(profile, **safety)).label("matches_profile")
+    conditions = dish_safety_conditions(profile, diet=guard.diet if guard else None)
+    return and_(true(), *conditions).label("matches_profile")
 
 
 def require_addable_dish(
@@ -59,10 +56,9 @@ def require_addable_dish(
     guard: CartGuard | None = None,
 ) -> None:
     profile = session.get(UserProfile, cart.user_id, with_for_update={"read": True})
-    diet_match = and_(true(), *dish_safety_conditions(profile, diet=guard.diet if guard else None,
-                                                     check_allergens=False)).label("diet_match")
+    diet_match = profile_match(profile, guard)
     query = (
-        select(Dish.restaurant_id, Restaurant.is_open, Dish.allergens, diet_match)
+        select(Dish.restaurant_id, Restaurant.is_open, diet_match)
         .join(Restaurant, Dish.restaurant_id == Restaurant.id)
         .where(Dish.id == dish_id)
         .with_for_update(read=True, of=(Dish, Restaurant))
@@ -74,15 +70,8 @@ def require_addable_dish(
         raise CommerceError(409, "dish_restaurant_mismatch", "This dish does not belong to the requested restaurant.")
     if not result.is_open:
         raise CommerceError(409, "restaurant_closed", "This restaurant is currently closed.")
-    canonical = profile_allergens(profile) | normalize_allergens(guard.excluded_allergens if guard else [])
-    recorded = normalize_allergens(result.allergens)
-    if conflict := canonical & recorded:
-        raise CommerceError(409, "dish_restricted", "This dish lists an allergen you exclude.",
-                            details={"allergens": sorted(conflict)})
-    if not result.diet_match:
+    if not result.matches_profile:
         raise CommerceError(409, "dish_restricted", "This dish does not meet your dietary restrictions.")
-    if canonical and (not recorded or canonical - CATALOG_ALLERGENS):
-        raise CommerceError(409, "allergen_unverified", "The catalog cannot verify your allergen exclusions for this dish. It was not added.")
 
     current = set(session.scalars(
         select(Dish.restaurant_id).join(CartItem, CartItem.dish_id == Dish.id)

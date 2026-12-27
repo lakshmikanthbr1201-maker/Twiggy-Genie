@@ -61,8 +61,8 @@ Swagger UI is at [localhost:8000/docs](http://127.0.0.1:8000/docs) and the OpenA
 | `GET /health` | Checks PostgreSQL connectivity. Returns `503` if the database cannot be reached. |
 | `GET /api/restaurants` | Restaurant search with location, rating, price band, opening status, and vegetarian availability filters. |
 | `GET /api/restaurants/{restaurant_id}` | Restaurant details, including the current open flag and hours from the dataset. |
-| `GET /api/restaurants/{restaurant_id}/menu` | Restaurant ID, opening status and hours, and menu dishes available under the current profile's dietary and allergen restrictions. |
-| `GET /api/dishes` | Search dishes from open restaurants using dietary, allergen, spice, price, rating, preparation time, and location filters. |
+| `GET /api/restaurants/{restaurant_id}/menu` | Restaurant ID, opening status and hours, and menu dishes available under the current profile's dietary restrictions. |
+| `GET /api/dishes` | Search dishes from open restaurants using dietary, spice, price, rating, preparation time, and location filters. |
 | `GET /api/dishes/{dish_id}` | A single dish and its restaurant ID. |
 
 ## Search restaurants and dishes
@@ -73,7 +73,7 @@ Both searches accept `city`, `cuisine`, `min_rating`, `limit`, and `offset`. Cit
 | --- | --- |
 | `price_band`, `max_price_band` | Exact band and inclusive upper bound, respectively. Both take values from 1 to 4. |
 | `is_open` | Matches the stored opening status. If omitted, the results can include closed restaurants marked `is_orderable: false`. |
-| `vegetarian_friendly` | Set to `true` to require a vegetarian menu item satisfying the caller's dietary, allergen, and budget constraints. Set to `false` to require the absence of such an item. Opening status remains a separate filter. |
+| `vegetarian_friendly` | Set to `true` to require a vegetarian menu item satisfying the caller's dietary and budget constraints. Set to `false` to require the absence of such an item. Opening status remains a separate filter. |
 
 Restaurant responses include coordinates and opening hours. For a signed-in profile with delivery coordinates, the estimated delivery time is the dish's preparation time plus distance-based travel time, rounded up to minutes. Restaurant search shows the fastest eligible dish's estimate. `DELIVERY_SPEED_KMH` (default `20`) and `DELIVERY_ROUTE_MULTIPLIER` (default `1.3`) configure travel time. Missing coordinates and closed restaurants return `delivery_eta_minutes: null`. The estimate uses straight-line distance adjusted by the route multiplier and has no live traffic or courier data.
 
@@ -86,18 +86,18 @@ Use `max_delivery_eta` on restaurant or dish searches to require a known estimat
 | `jain_friendly` | Matches the recorded Jain flag. |
 | `max_price`, `max_prep_minutes` | Inclusive upper bounds in INR and whole minutes, respectively. Prices in responses are decimal strings. |
 | `spice_level` | Exact match from 1 to 5. The 430 source values of `0` stay in the catalog as unknown and are excluded from every specific spice-level search. Requesting `0` returns `422`. |
-| `excluded_allergens` | Repeat this parameter for each prohibited label. A dish is excluded if its recorded labels overlap with any exclusion. |
+| `ingredient` | Find dishes with the term in their catalog labels or name. |
 
 Dish search returns only dishes from open restaurants. Existing menu and dish detail endpoints still display catalog records from closed restaurants with `is_orderable: false`. Invalid IDs and query values return `422`.
 
 ```powershell
 Invoke-RestMethod 'http://127.0.0.1:8000/api/restaurants?city=Pune&max_price_band=2&vegetarian_friendly=true&is_open=true&limit=20'
-Invoke-RestMethod 'http://127.0.0.1:8000/api/dishes?restaurant_id=R001&diet=veg&max_price=350&spice_level=4&max_prep_minutes=15&excluded_allergens=peanut&excluded_allergens=dairy'
+Invoke-RestMethod 'http://127.0.0.1:8000/api/dishes?restaurant_id=R001&diet=veg&max_price=350&spice_level=4&max_prep_minutes=15'
 ```
 
-To personalize search, send the bearer token. Profile city and budget supply search defaults. An explicit city or dish price cap can replace those defaults for catalog browsing. In Genie, “Give me dosa below 200” applies a ₹200 search filter, while “My budget is 500” saves the profile budget. Cart additions, quantity increases, checkout, and order placement still use the lower of any current order budget and the saved profile budget. Restricted profile diets and allergen exclusions apply to every authenticated search. Request diets can only narrow allowed types, and request allergens are added to profile exclusions. A nonvegetarian profile defaults to nonvegetarian results and can request another diet.
+To personalize search, send the bearer token. Profile city and budget supply search defaults. An explicit city or dish price cap can replace those defaults for catalog browsing. In Genie, “Give me dosa below 200” applies a ₹200 search filter, while “My budget is 500” saves the profile budget. Cart additions, quantity increases, checkout, and order placement still use the lower of any current order budget and the saved profile budget. Restricted profile diets apply to every authenticated search. Request diets can only narrow allowed types. A nonvegetarian profile defaults to nonvegetarian results and can request another diet.
 
-The catalog labels are `dairy`, `egg`, `gluten`, `peanut`, `shellfish`, `soy`, and `tree_nut`. The search also recognizes `milk`, `eggs`, `peanuts`, `soya`, and `tree_nuts` as aliases. For an account with saved exclusions, dishes with conflicting labels or missing allergen entries are excluded from results. An unsupported exclusion yields no compatible dishes. The catalog cannot verify full ingredient lists or cross-contact.
+The catalog labels are `dairy`, `egg`, `gluten`, `peanut`, `shellfish`, `soy`, and `tree_nut`. The search also recognizes `milk`, `eggs`, `peanuts`, `soya`, and `tree_nuts` as aliases. Allergen labels are descriptive. Genie and the commerce services do not apply them to discovery, cart, or checkout. Legacy `excluded_allergens` and `require_allergen_data` inputs are accepted for compatibility and ignored. The catalog cannot verify full ingredient lists or cross-contact.
 
 ## Register, log in, and manage a profile
 
@@ -116,22 +116,22 @@ Send the token in the `Authorization: Bearer <access_token>` header, or paste it
 | --- | --- |
 | `display_name`, `city` | Nonblank text of up to 100 characters, or `null` to clear. |
 | `diet` | `veg`, `nonveg`, `jain`, or `egg`. The API also accepts `non-veg` and `eggetarian`. Use `null` to clear. |
-| `allergens` | Up to 32 distinct lowercase labels such as `peanut`, `dairy`, and `tree_nut`. A label starts with a letter and contains up to 40 letters, digits, or underscores. Use `[]` to clear. |
+| `allergens` | Legacy profile data. Up to 32 distinct lowercase labels such as `peanut`, `dairy`, and `tree_nut`. A label starts with a letter and contains up to 40 letters, digits, or underscores. Use `[]` to clear. |
 | `delivery_address` | Nonblank text of up to 500 characters, or `null` to clear. |
 | `default_budget` | Positive amount in INR, up to two decimal places, or `null` to clear. It is returned as a decimal string. |
 | `latitude`, `longitude` | Optional coordinate pair, with latitude from −90 to 90 and longitude from −180 to 180. Supply both when setting or clearing a location. |
 
 The profile response includes a read-only `user_id`. A profile update containing `user_id` fails validation.
 
-Run `python -m alembic upgrade head` to apply `0007_food_profile_onboarding` before launching the updated API. First and last names, optional gender, allergy answers, dietary preference, cuisines, food categories, and spice are stored in the existing `user_profiles` table. The migration keeps legacy display names and accounts. `allergy_information_status` distinguishes `not_provided`, `no_known`, and `reported`. Use `other_allergies` for custom exclusions and update both allergy lists when clearing a reported allergy profile.
+Run `python -m alembic upgrade head` to apply `0007_food_profile_onboarding` before launching the updated API. First and last names, optional gender, allergy answers, dietary preference, cuisines, food categories, and spice are stored in the existing `user_profiles` table. The migration keeps legacy display names and accounts. `allergy_information_status` distinguishes `not_provided`, `no_known`, and `reported`. Existing allergy records and their API fields are preserved. The signup and profile forms omit those fields.
 
-Genie applies saved dietary restrictions and allergy exclusions, then ranks recommendations using preferred cuisines, categories, and spice alongside catalog ratings. The dataset has no verified vegan labels. A vegan preference stays in effect, and Genie explains why it has no verified matches.
+Genie applies saved dietary restrictions, then ranks recommendations using preferred cuisines, categories, and spice alongside catalog ratings. The dataset has no verified vegan labels. A vegan preference stays in effect, and Genie explains why it has no verified matches.
 
 For example, after login, use the token from the response to update dietary and delivery preferences.
 
 ```powershell
 $headers = @{ Authorization = "Bearer $($login.access_token)" }
-$profile = @{ diet = "jain"; allergens = @("peanut"); city = "Pune"; default_budget = "350.50" }
+$profile = @{ diet = "jain"; city = "Pune"; default_budget = "350.50" }
 Invoke-RestMethod 'http://127.0.0.1:8000/api/profile' -Method Put -Headers $headers -ContentType 'application/json' -Body ($profile | ConvertTo-Json)
 ```
 
@@ -149,7 +149,7 @@ All cart endpoints require `Authorization: Bearer <access_token>`. The server us
 
 Each successful request returns the resulting cart. Quantities must be integers between 1 and 2,147,483,647, including the combined quantity after repeated adds. A nonexistent dish or an item outside your active cart returns `404`. Closed restaurants and dishes that conflict with the current profile are rejected on add and quantity increases. Existing items reflect changes to availability and profile compatibility, and can still be reduced, removed, or cleared.
 
-Cart writes reject a recorded allergen conflict with `dish_restricted`. If an exclusion cannot be verified from the available catalog data, the response uses `allergen_unverified`. Cart lines expose `allergen_data_available` so the UI can disclose missing evidence even when the user has no exclusions. Genie uses the same checks through MCP and its authenticated add fallback.
+Cart lines expose `allergen_data_available` for display. REST and MCP cart writes enforce dietary eligibility, restaurant availability, ownership, quantities, and budget.
 
 A cart accepts items from one restaurant at a time. An otherwise eligible dish from another restaurant returns `409` with the code `cart_restaurant_conflict` and the current and requested restaurant IDs in `error.details`. The existing cart stays intact. The client can use this response to ask the user how they want to proceed.
 
@@ -291,7 +291,7 @@ docker compose --profile test up -d --wait db-test
 python -m evaluation
 ```
 
-The evaluator runs all 40 supplied intents and 16 supplemental workflows through the authenticated Genie API, the official MCP client, and the commerce database. Step 16 passed **50 of 56 scenarios (89.3%)**, matching the previous benchmark. Genie now accounts for the requested quantity when converting an order budget to a per-dish search cap. The six unresolved cases require missing catalog entries or an approval above the supplied budget. The run observed zero dietary, allergen, and budget violations and zero orders outside the expected approval flow. [Evaluation guide](docs/EVALUATION.md) · [Failure analysis](PROGRESS.md#step-16--evaluation-and-integration) · [Markdown report](reports/evaluation.md) · [JSON report](reports/evaluation.json)
+The evaluator runs all 40 supplied intents and 16 supplemental workflows through the authenticated Genie API, the official MCP client, and the commerce database. Step 16 passed **50 of 56 scenarios (89.3%)**, matching the previous benchmark. Genie now accounts for the requested quantity when converting an order budget to a per-dish search cap. The six unresolved cases require missing catalog entries or an approval above the supplied budget. The run observed zero dietary and budget violations and zero orders outside the expected approval flow. [Evaluation guide](docs/EVALUATION.md) · [Failure analysis](PROGRESS.md#step-16--evaluation-and-integration) · [Markdown report](reports/evaluation.md) · [JSON report](reports/evaluation.json)
 
 ## Run the tests
 
@@ -332,6 +332,6 @@ Run `python -m alembic upgrade head` to enable the order journey. After approval
 
 Operators with authorized access to the configured database can record verified fulfilment updates. Use `python -m backend.order_updates --help` for status and estimate options. For a restaurant acceptance that has actually been received, run `python -m backend.order_updates --order-id <order-uuid> --status accepted`. Enter estimated arrival and packing times with an ISO 8601 timezone offset. Without a courier integration, updates depend on the operator and the checkout ETA is available only when the necessary delivery coordinates are known. Restaurant images are labelled illustrations. [Genie agent guide](docs/GENIE_AGENT.md)
 
-When Genie asks for a city, a reply such as “Bangalore” or “banglore” continues the previous search in Bengaluru. For a mild dish request, Genie searches spice level 1 and offers to look for other mild dishes when the requested dish has no match. Spice level 0 remains unknown. Alternatives retain the user's dietary, allergen, and budget limits.
+When Genie asks for a city, a reply such as “Bangalore” or “banglore” continues the previous search in Bengaluru. For a mild dish request, Genie searches spice level 1 and offers to look for other mild dishes when the requested dish has no match. Spice level 0 remains unknown. Alternatives retain the user's dietary and budget limits.
 
 Start a shopping chat with “Show me chicken biryani” or “Show me dosa” to see live food cards across cities, regardless of your saved address. Use **Show more food options** to page through matches. Choose quantities on the cards, then say “Show my order” for the cart or “Confirm my order” for checkout. Genie collects missing delivery details in chat and shows a final quote with **Yes** and **No**. **Yes** approves the current quote, with a second confirmation above ₹2,000. **No** keeps the cart. [Conversation and approval guide](docs/GENIE_AGENT.md)

@@ -203,14 +203,16 @@ def test_preview_rechecks_diet(auth_client, shopper):
     assert response.json()["error"]["details"]["dish_ids"] == ["D0001"]
 
 
-def test_preview_rechecks_allergens(auth_client, seeded):
+def test_preview_and_placement_allow_legacy_allergens(auth_client, seeded):
     _, headers = sign_in(auth_client)
     rows = auth_client.get("/api/restaurants/R001/menu").json()["dishes"]
     peanut_dish = next(row["id"] for row in rows if "peanut" in row["allergens"])
     add_dish(auth_client, headers, dish_id=peanut_dish)
     assert auth_client.put("/api/profile", headers=headers, json={"allergens": ["peanut"]}).status_code == 200
     response = auth_client.post(PREVIEW, headers=headers)
-    assert response.status_code == 409 and response.json()["error"]["details"]["dish_ids"] == [peanut_dish]
+    assert response.status_code == 200
+    placed = place(auth_client, headers, response.json()["confirmation_id"])
+    assert placed.status_code == 201
 
 
 def test_successful_place_persists_snapshots_and_retires_cart(auth_client, shopper, engine, catalog_edit):

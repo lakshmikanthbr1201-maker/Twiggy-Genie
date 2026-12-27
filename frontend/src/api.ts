@@ -1,5 +1,4 @@
-export type FoodProfile = { gender: string | null; diet: string | null; allergens: string[]; other_allergies: string[];
-  allergy_information_status: 'not_provided' | 'no_known' | 'reported'; preferred_cuisines: string[];
+export type FoodProfile = { gender: string | null; diet: string | null; preferred_cuisines: string[];
   preferred_food_categories: string[]; spice_preference: string | null };
 export type Profile = FoodProfile & { use_order_history: boolean; display_name: string | null; first_name: string | null; last_name: string | null; city: string | null;
   delivery_address: string | null; default_budget: string | null; latitude: number | null; longitude: number | null };
