@@ -22,7 +22,7 @@ from backend.genie_api import tracking_events, tracking_snapshot
 from backend.genie_llm import GenieProvider, ModelReply, ProviderError, ToolCall
 from backend.main import create_app
 from backend.mcp_server import tool_registry
-from backend.models import Cart, CartItem, Dish, GenieConversation, Order, OrderConfirmation, Restaurant
+from backend.models import Cart, CartItem, Dish, GenieConversation, Order, OrderConfirmation, Restaurant, UserProfile
 from backend.order_lifecycle import record_transition, update_order_tracking
 from backend.orders import database_time
 from evaluation.isolation import isolated_catalog
@@ -508,7 +508,7 @@ def test_registration_allergies_follow_the_authenticated_owner(genie):
     headers = {"Authorization": f"Bearer {token}"}
     profile = client.get("/api/profile", headers=headers).json()
     assert profile["user_id"] == registered.json()["id"] and profile["diet"] == "veg"
-    assert profile["allergy_information_status"] == "reported" and profile["allergens"] == ["peanuts"]
+    assert profile["allergy_information_status"] == "reported" and profile["allergens"] == ["peanut"]
     suggested = chat(client, headers, "I am allergic to peanuts. Suggest something safe.")
     assert suggested["dishes"] and "cross-contact" in suggested["text"]
     assert all(row["allergens"] and "peanut" not in row["allergens"] and row["veg_type"] == "veg"
@@ -540,6 +540,81 @@ def test_unverified_provider_food_and_allergy_claims_are_not_presented(genie):
     allergy = chat(client, headers, "Does the previous item contain peanuts?", recommendation["conversation_id"])
     assert "cannot verify all ingredients or cross-contact" in allergy["text"]
     assert not recommendation["dishes"] and not allergy["dishes"]
+
+
+@pytest.mark.parametrize("message", [
+    "I don't have any allergens.", "I have no allergies.", "No known food allergies.",
+    "I am not allergic to anything.", "I don’t have any allergies. Suggest dosa.",
+])
+def test_no_known_allergies_recovers_legacy_chat_and_bare_dish_search(genie, engine, message):
+    client, planner = genie
+    headers, user = account(client)
+    cid = chat(client, headers, "Show my cart.")["conversation_id"]
+    with engine.begin() as connection:
+        connection.execute(update(GenieConversation).where(GenieConversation.id == UUID(cid)).values(
+            state={"preferences": {"excluded_allergens": ["i_have", "idli"], "awaiting_allergen": True}},
+        ))
+    changed = chat(client, headers, message, cid)
+    assert changed["code"] is None and changed["profile_updated"]
+    if "Suggest" in message:
+        assert changed["dishes"] and all("dosa" in row["name"].lower() for row in changed["dishes"])
+    idli = chat(client, headers, "idli", cid)
+    assert idli["dishes"] and all("idli" in row["name"].lower() for row in idli["dishes"])
+    assert idli["trace"][0]["input"]["excluded_allergens"] == []
+    with engine.connect() as connection:
+        saved = connection.execute(select(UserProfile.allergy_information_status, UserProfile.allergens, UserProfile.other_allergies)
+                                   .where(UserProfile.user_id == user)).one()
+    assert tuple(saved) == ("no_known", [], [])
+    assert not planner.requests
+
+
+def test_medical_declaration_and_confirmed_clear_remain_account_scoped(genie):
+    client, planner = genie
+    headers, _ = account(client)
+    other, _ = account(client, allergens=["dairy"])
+    entry = chat(client, headers, "I am allergic to groundnuts and shellfish.")
+    cid = entry["conversation_id"]
+    assert entry["profile_updated"]
+    assert client.get("/api/profile", headers=headers).json()["allergens"] == ["peanut", "shellfish"]
+    assert chat(client, headers, "I don't have any allergies. Suggest dosa.", cid)["code"] == "allergy_change_confirmation_required"
+    assert client.get("/api/profile", headers=headers).json()["allergens"] == ["peanut", "shellfish"]
+    other_attempt = client.post(f"{CONVERSATIONS}/{cid}/messages", headers=other, json={"message":"Confirm no known allergies."})
+    assert other_attempt.status_code == 404
+    cleared = chat(client, headers, "Confirm no known allergies.", cid)
+    assert cleared["profile_updated"] and cleared["dishes"]
+    assert client.get("/api/profile", headers=headers).json()["allergy_information_status"] == "no_known"
+    assert client.get("/api/profile", headers=other).json()["allergens"] == ["dairy"]
+    assert not planner.requests
+
+
+def test_asking_about_allergies_never_turns_a_dish_into_an_exclusion(genie):
+    client, planner = genie
+    headers, _ = account(client)
+    assert "known food allergies" in chat(client, headers, "Suggest something safe.")["text"]
+    first = chat(client, headers, "I have allergies.")
+    assert "Which allergen" in first["text"]
+    cid = first["conversation_id"]
+    followup = chat(client, headers, "idli", cid)
+    assert "Which allergen" in followup["text"] and not followup["dishes"]
+    assert chat(client, headers, "I haven't mentioned my allergies.", cid)["code"] is None
+    assert chat(client, headers, "I avoid peanuts.", cid)["code"] is None
+    assert chat(client, headers, "I am lactose intolerant.", cid)["code"] is None
+    assert chat(client, headers, "I am vegan.", cid)["code"] is None
+    profile = client.get("/api/profile", headers=headers).json()
+    assert profile["allergy_information_status"] == "not_provided" and not profile["allergens"]
+    assert not planner.requests
+
+
+def test_no_known_allergies_does_not_clear_an_explicit_food_avoidance(genie):
+    client, planner = genie
+    headers, _ = account(client)
+    cid = chat(client, headers, "I avoid peanuts.")["conversation_id"]
+    assert chat(client, headers, "I have no allergies.", cid)["profile_updated"]
+    result = chat(client, headers, "Give me vegetarian food below 200.", cid)
+    assert result["dishes"] and result["trace"][0]["input"]["excluded_allergens"] == ["peanut"]
+    assert all(row["allergens"] and "peanut" not in row["allergens"] for row in result["dishes"])
+    assert client.get("/api/profile", headers=headers).json()["allergens"] == []
+    assert not planner.requests
 
 
 def test_clear_history_respects_ownership_and_active_turns(genie, engine):

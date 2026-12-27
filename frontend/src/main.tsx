@@ -188,6 +188,10 @@ function Workspace({ token, expired, onLogout, onAuth, initialDraft }: { token: 
       const saved = await json<Detail>(api, conversationPath(id), 'GET', undefined, recoveryDeadline).catch(() => null);
       if (saved && saved.messages.length > previousCount) {
         setMessages(saved.messages); setPending(saved.pending_approval); setCheckout(false);
+        if (saved.messages.slice(previousCount).some(row => row.profile_updated)) {
+          const updated = await json<Profile>(api, '/api/profile', 'GET', undefined, recoveryDeadline).catch(() => null);
+          if (updated && mounted.current) setProfile(updated);
+        }
         setNotice('Recovered the saved response.');
         return true;
       }
@@ -393,13 +397,13 @@ function Workspace({ token, expired, onLogout, onAuth, initialDraft }: { token: 
         {historyMore && <button disabled={busy} onClick={() => void run(() => loadHistory(history.length))}>Older chats <ArrowRight size={14} /></button>}
         {!!history.length && <button className="history-clear" disabled={busy} onClick={() => setClearHistory(true)}>Clear chat history</button>}
       </section>
-      <div className="sidebar-foot">{token ? <><button className="account-button" onClick={() => navigate('profile')}><span className="letter-icon peach"><UserRound size={19} /></span><span><strong>{profile?.display_name || 'Your account'}</strong><small>Profile & preferences</small></span></button>
+      <div className="sidebar-foot">{token ? <><button className="account-button" disabled={busy} onClick={() => navigate('profile')}><span className="letter-icon peach"><UserRound size={19} /></span><span><strong>{profile?.display_name || 'Your account'}</strong><small>Profile & preferences</small></span></button>
         <button className="icon-button" aria-label="Sign out" onClick={onLogout}><LogOut size={18} /></button></>
         : <button className="account-button" onClick={() => onAuth(draft)}><span className="letter-icon peach"><LogIn size={18} /></span><span><strong>Sign in</strong><small>Manage your account</small></span></button>}</div>
     </aside>
     <div className="workspace"><header className="topbar"><div className="topbar-title"><button className="icon-button hamburger" aria-label="Open navigation" onClick={() => setSidebar(true)}><Menu size={22} /></button>
       <span className="topbar-genie"><Sparkles size={17} /></span><strong>{label}</strong></div><div className="header-actions">
-      {token ? <button className="location" onClick={() => navigate('profile')}><MapPin size={16} /> <span>{profile?.city || 'Set delivery city'}</span></button>
+      {token ? <button className="location" disabled={busy} onClick={() => navigate('profile')}><MapPin size={16} /> <span>{profile?.city || 'Set delivery city'}</span></button>
         : <button className="secondary compact" onClick={() => onAuth(draft)}>Sign in</button>}
       <button className="icon-button mobile-cart" aria-label="Jump to shopping cart" onClick={() => { const panel = document.getElementById('cart-panel'); panel?.focus({ preventScroll: true }); panel?.scrollIntoView({ block: 'start' }); }}><ShoppingBag size={21} /></button>
     </div></header>

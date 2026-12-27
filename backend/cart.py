@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from backend.models import Cart, CartItem, Dish, OrderConfirmation, Restaurant, UserProfile
 from backend.schemas import MAX_CART_ITEM_QUANTITY, CartGuard, CartItemResponse, CartResponse, CartRestaurantResponse
-from backend.services import ALLERGEN_ALIASES, CATALOG_ALLERGENS, CommerceError, dish_safety_conditions, profile_allergens
+from backend.services import CATALOG_ALLERGENS, CommerceError, dish_safety_conditions, normalize_allergens, profile_allergens
 
 
 def active_cart_query(user_id: UUID):
@@ -74,15 +74,14 @@ def require_addable_dish(
         raise CommerceError(409, "dish_restaurant_mismatch", "This dish does not belong to the requested restaurant.")
     if not result.is_open:
         raise CommerceError(409, "restaurant_closed", "This restaurant is currently closed.")
-    exclusions = profile_allergens(profile) | set(guard.excluded_allergens if guard else [])
-    canonical = {ALLERGEN_ALIASES.get(label, label) for label in exclusions}
-    recorded = {ALLERGEN_ALIASES.get(label, label) for label in result.allergens}
+    canonical = profile_allergens(profile) | normalize_allergens(guard.excluded_allergens if guard else [])
+    recorded = normalize_allergens(result.allergens)
     if conflict := canonical & recorded:
         raise CommerceError(409, "dish_restricted", "This dish lists an allergen you exclude.",
                             details={"allergens": sorted(conflict)})
     if not result.diet_match:
         raise CommerceError(409, "dish_restricted", "This dish does not meet your dietary restrictions.")
-    if exclusions and (not recorded or canonical - CATALOG_ALLERGENS):
+    if canonical and (not recorded or canonical - CATALOG_ALLERGENS):
         raise CommerceError(409, "allergen_unverified", "The catalog cannot verify your allergen exclusions for this dish. It was not added.")
 
     current = set(session.scalars(

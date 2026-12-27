@@ -266,9 +266,15 @@ try {
   const conversationRegion = page.getByRole('region', { name: 'Conversation' });
   async function chatMessage(text) {
     await composer.fill(text);
-    await page.waitForFunction(() => !document.querySelector('button[aria-label="Send message"]').disabled);
-    await composer.press('Enter');
+    await page.getByRole('button', { name: 'Send message', exact: true }).click();
   }
+  await chatMessage("I don't have any allergens.");
+  await conversationRegion.getByText(/Saved your no-known-food-allergies preference/).waitFor();
+  await chatMessage('idli');
+  await conversationRegion.locator('.catalog-card').filter({ hasText: /idli/i }).first().waitFor();
+  await page.getByRole('button', { name: /Chat Shopper/ }).click();
+  assert.equal(await page.getByLabel('Allergy information').inputValue(), 'no_known');
+  await page.getByRole('button', { name: 'Genie chat', exact: true }).click();
   await chatMessage('Recommend popular food.');
   await conversationRegion.getByText(/Rated [0-9.]+\/5 in the catalog\./).first().waitFor();
   await conversationRegion.getByText(/The catalog has no popularity or review counts/).waitFor();

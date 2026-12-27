@@ -14,12 +14,20 @@ from backend.schemas import CatalogFilters, DishFilters, Diet, RestaurantFilters
 
 DIET_TYPES = {"veg": {"veg"}, "nonveg": {"nonveg"}, "egg": {"veg", "egg"}, "jain": {"veg"}, "vegan": set()}
 CATALOG_ALLERGENS = {"dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut"}
-ALLERGEN_ALIASES = {"eggs": "egg", "milk": "dairy", "peanuts": "peanut", "soya": "soy", "tree_nuts": "tree_nut"}
+ALLERGEN_ALIASES = {
+    "eggs": "egg", "milk": "dairy", "peanuts": "peanut", "groundnut": "peanut",
+    "groundnuts": "peanut", "soya": "soy", "tree_nuts": "tree_nut",
+}
+EMPTY_ALLERGENS = {"none", "null", "not_provided", "no_allergies", "no_known_allergies"}
 BREAKFAST_NAMES = r"\m(?:dosa|idli|uttapam|poha|upma|medu vada|appam|paratha|misal pav)\M"
 
 
+def normalize_allergens(values) -> set[str]:
+    return {ALLERGEN_ALIASES.get(value, value) for value in values if value and value not in EMPTY_ALLERGENS}
+
+
 def profile_allergens(profile: UserProfile | None) -> set[str]:
-    return set(profile.allergens) | set(profile.other_allergies) if profile is not None else set()
+    return normalize_allergens((*profile.allergens, *profile.other_allergies)) if profile is not None else set()
 
 
 class CommerceError(Exception):
@@ -66,7 +74,7 @@ def dish_safety_conditions(
         return conditions
 
     saved_allergens = profile_allergens(profile)
-    excluded = set(excluded_allergens) | saved_allergens
+    excluded = normalize_allergens(excluded_allergens) | saved_allergens
     if excluded:
         canonical = {ALLERGEN_ALIASES.get(label, label) for label in excluded}
         if canonical - CATALOG_ALLERGENS:
@@ -239,6 +247,11 @@ def find_dish(session: Session, dish_id: str, profile: UserProfile | None):
 
 
 def reconcile_allergy_status(updates: dict, profile: UserProfile | None = None) -> None:
+    for field in ("allergens", "other_allergies"):
+        if field in updates:
+            updates[field] = list(dict.fromkeys(
+                ALLERGEN_ALIASES.get(value, value) for value in updates[field] if value not in EMPTY_ALLERGENS
+            ))
     allergens = set(updates.get("allergens", profile.allergens if profile is not None else []))
     allergens.update(updates.get("other_allergies", profile.other_allergies if profile is not None else []))
     if len(allergens) > 32:
@@ -292,3 +305,18 @@ def update_profile(session: Session, user_id: UUID, updates: dict) -> UserProfil
         setattr(profile, field, value)
     session.flush()
     return profile
+
+
+def update_chat_allergies(session: Session, user_id: UUID, labels: set[str], *, confirmed: list[str] | None) -> None:
+    """Apply a chat declaration under the same profile lock used by checkout."""
+    profile = session.get(UserProfile, user_id, with_for_update=True)
+    current = profile_allergens(profile)
+    if not labels:
+        if current and current != set(confirmed or []):
+            raise CommerceError(409, "allergy_profile_changed", "Your saved allergies have changed. Review them before clearing them.")
+        changes = {"allergens": [], "other_allergies": [], "allergy_information_status": "no_known"}
+    else:
+        other = normalize_allergens(profile.other_allergies if profile else [])
+        changes = {"allergens": sorted((current | labels) - other), "other_allergies": sorted(other),
+                   "allergy_information_status": "reported"}
+    update_profile(session, user_id, changes)

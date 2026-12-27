@@ -326,6 +326,7 @@ const foodAllergens = [
   ['peanut', 'Peanuts'], ['tree_nut', 'Tree nuts'], ['dairy', 'Milk / Dairy'], ['egg', 'Eggs'], ['soy', 'Soy'],
   ['gluten', 'Wheat / Gluten'], ['shellfish', 'Shellfish'], ['fish', 'Fish'], ['sesame', 'Sesame'],
 ];
+const emptyAllergens = new Set(['none', 'null', 'not_provided', 'no_allergies', 'no_known_allergies']);
 
 export function readFoodPreferences(data: FormData) {
   const value = (key: string) => String(data.get(key) ?? '').trim() || null;
@@ -334,7 +335,8 @@ export function readFoodPreferences(data: FormData) {
   const status = value('allergy_information_status') ?? 'not_provided';
   return { gender: value('gender'), diet: value('diet'), allergy_information_status: status,
     allergens: status === 'reported' ? data.getAll('allergens').map(String) : [],
-    other_allergies: status === 'reported' ? [...new Set(list('other_allergies').map(item => item.toLowerCase().replace(/[\s-]+/g, '_')))] : [],
+    other_allergies: status === 'reported' ? [...new Set(list('other_allergies').map(item => item.toLowerCase().replace(/[\s-]+/g, '_')))]
+      .filter(item => !emptyAllergens.has(item)) : [],
     preferred_cuisines: list('preferred_cuisines'), preferred_food_categories: list('preferred_food_categories'),
     spice_preference: value('spice_preference') };
 }
@@ -377,7 +379,12 @@ export function ProfileForm({ profile, busy, onSave }: { profile: Profile; busy:
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const value = (name: string) => String(data.get(name) ?? '').trim() || null;
-    onSave({ ...readFoodPreferences(data), first_name: value('first_name'), last_name: value('last_name'),
+    const { allergy_information_status, allergens, other_allergies, ...preferences } = readFoodPreferences(data);
+    const sameLabels = (first: string[], second: string[]) => first.length === second.length && first.every(label => second.includes(label));
+    const allergyChanged = allergy_information_status !== profile.allergy_information_status ||
+      !sameLabels(allergens, profile.allergens) || !sameLabels(other_allergies, profile.other_allergies);
+    onSave({ ...preferences, ...(allergyChanged ? { allergy_information_status, allergens, other_allergies } : {}),
+      first_name: value('first_name'), last_name: value('last_name'),
       display_name: value('display_name'), city: value('city'), default_budget: value('default_budget'),
       delivery_address: value('delivery_address'), latitude: value('latitude'), longitude: value('longitude'),
       use_order_history: data.has('use_order_history'), reset_order_memory: data.has('reset_order_memory') });
@@ -390,7 +397,7 @@ export function ProfileForm({ profile, busy, onSave }: { profile: Profile; busy:
     <div className="form-grid"><label>Name<input name="display_name" defaultValue={profile.display_name ?? ''} maxLength={100} /></label>
     <label>City<input name="city" defaultValue={profile.city ?? ''} maxLength={100} /></label>
     <label>Budget (₹)<input name="default_budget" type="number" min="0.01" step="0.01" defaultValue={profile.default_budget ?? ''} /></label></div>
-    <FoodPreferencesFields profile={profile} />
+    <FoodPreferencesFields key={JSON.stringify([profile.allergy_information_status, profile.allergens, profile.other_allergies])} profile={profile} />
     <fieldset className="food-allergies"><legend>Past orders</legend><div className="allergy-options">
       <label><input type="checkbox" name="use_order_history" defaultChecked={profile.use_order_history} />Use delivered orders for suggestions</label>
       <label><input type="checkbox" name="reset_order_memory" />Forget earlier order suggestions</label>
