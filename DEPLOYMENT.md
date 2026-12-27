@@ -41,6 +41,8 @@ Order simulation settings are optional. Starting the web service does not run th
 
 The ignored local dataset contains `restaurants.json` and `dishes.json`, the two files required by the seed command. They are 35,463 and 720,446 bytes respectively. The dataset README directs use of these files to seed Twiggy. Its redistribution terms are unspecified. Seed from the workstation into the dedicated PostgreSQL database so the source files stay out of GitHub and hosting build logs.
 
+The Render dashboard can also upload the two JSON files as service-scoped secret files with their original names. Set `SEED_CATALOG_ON_STARTUP=true` for the seeding deploy. The startup script reads the two files from `/etc/secrets` and seeds through the internal database connection. Turn off startup seeding after verifying the row counts. For Groq, use the service environment variable or upload a private file named `genie-llm-api-key` containing only the existing key. The startup script loads that file when the variable is unset. [Render secret files](https://render.com/docs/configure-environment-variables#secret-files)
+
 On Render, temporarily allow the workstation's public IP in the new database's external access settings. Use the database's external connection URL with TLS for this seed step only. Enter it in a masked prompt from the repository root. The application continues using the internal connection URL.
 
 ```powershell
