@@ -4,14 +4,16 @@ Source is the [Twiggy Genie GitHub repository](https://github.com/lakshmikanthbr
 
 ## Production endpoints
 
-Record the URLs shown in the dashboards after deployment. A deployment is ready for handoff once these endpoints have passed the smoke tests.
+Both hosting projects use the existing `main` branch.
 
-| Endpoint | Status |
+| Endpoint | URL |
 | --- | --- |
-| Vercel frontend | Pending dashboard verification |
-| Render backend | Pending dashboard verification |
-| Backend health | `/health` on the verified backend origin |
-| MCP | `/mcp` on the verified backend origin |
+| Vercel frontend | [Twiggy Genie](https://twiggy-genie-frontend-gules.vercel.app) |
+| Render backend | [API documentation](https://twiggy-genie-qglr.onrender.com/docs) |
+| Backend health | [Health](https://twiggy-genie-qglr.onrender.com/health) |
+| MCP | [Streamable HTTP endpoint](https://twiggy-genie-qglr.onrender.com/mcp) |
+
+Production smoke tests passed for PostgreSQL health, the allowed Vercel CORS origin, rejection of an unlisted origin, the restaurant catalog and menus, registration, login, authenticated profile, cart persistence, Groq streaming, and authenticated MCP discovery and tool execution. The official seed verified 120 restaurants and 3,000 dishes. Genie's budget-filtered dosa search returned six matching dishes through MCP. The smoke test cleared its cart and placed zero orders. The Render PostgreSQL instance accepts private connections. Public internet ingress is disabled.
 
 Local verification passed the production-mode Vite build, seven frontend unit tests, and desktop and mobile Chromium tests. A fresh isolated PostgreSQL schema migrated to `0009_order_journey` and seeded 120 restaurants and 3,000 dishes. Re-seeding inserted zero records. The full backend run recorded 321 passes and two loopback transport errors. Both cases passed in the subsequent 24-test MCP and deployment run. A minimal live Groq stream passed using the locally configured model.
 
